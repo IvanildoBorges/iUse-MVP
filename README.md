@@ -58,7 +58,7 @@ Como demostração, aqui estão os dois protótipos navegáveis Figma do MVP:
 ## Estrutura do projeto
 - ```app/domain```: Contém as entidades centrais e as regras de negócio.
 - ```app/services```: Serviços de aplicação, como autenticação e orquestração de fluxos.
-- ```app/interfaces```: Camada de interação, com foco em **CLI** e futura integração com **API/Web**.
+- ```app/interfaces```: Camada de interação, com **CLI** e **API REST** (Flask).
 
 ## Ambiente de execução e dependências
 Este projeto utiliza ```Python 3``` e faz uso de um ambiente virtual ```(venv)``` para garantir o isolamento das dependências e a reprodutibilidade do ambiente de desenvolvimento.
@@ -108,6 +108,7 @@ pip install -r requirements.txt
 *Dependências incluídas:*
 - **pytest** — framework de testes automatizados
 - Outras bibliotecas necessárias ao funcionamento da aplicação
+- **Flask** e **Flasgger** — API REST e documentação Swagger
 
 *As dependências são instaladas **exclusivamente no ambiente virtual**, não afetando o Python global do sistema.*
 
@@ -166,6 +167,176 @@ ou mais verbosamente:
 ```bash
 pytest -v
 ```
+## API REST
+
+A API do iUse expõe os **itens** (materiais escolares doados) por HTTP, com as operações de listar, cadastrar, buscar, atualizar e remover. Ela é uma nova interface, em `app/interfaces/api`, construída sobre o `domain` que já existia, então as regras de validação do `Item` continuam valendo (como o UUID do doador e os valores aceitos em `tipo` e `estado_conservacao`).
+
+Nesta etapa os dados ficam **em memória**: ao reiniciar o servidor, os itens cadastrados são apagados.
+
+### Tecnologias e por que foram escolhidas
+
+- **Flask**: framework leve, adequado para uma API pequena. Cada rota é uma função simples, o que facilita ler, testar e explicar o código.
+- **Flasgger**: gera a documentação interativa (Swagger) a partir das descrições escritas dentro de cada rota. Assim a documentação fica junto do código e é mais difícil ela ficar desatualizada.
+- **pytest**: testes automatizados das regras do domínio, executados também pela esteira de CI.
+- **flake8**: verificação estática do código, executada pelo CI a cada push.
+
+### Como executar a API
+
+Siga os passos de **1 a 4** da seção [Ambiente de execução e dependências](#ambiente-de-execução-e-dependências) (criar e ativar o ambiente virtual e instalar o `requirements.txt`). Depois, com o ambiente ativo e dentro da pasta `iuse-backend`, execute:
+
+```bash
+flask --app app.interfaces.api.main run --debug
+```
+
+O servidor sobe em `http://127.0.0.1:5000`. Para interromper, pressione `Ctrl+C`.
+
+> **Observação:** o comando `python main.py` continua abrindo a interface de linha de comando (CLI). A API é iniciada pelo comando acima.
+
+### Executar a API com Docker
+
+O `Dockerfile` inicia a CLI por padrão. Para subir a API no contêiner, substitua o comando de inicialização e publique a porta 5000. A partir da pasta `iuse-backend`:
+
+```bash
+docker build -t iuse-mvp:latest .
+docker run --rm -p 5000:5000 iuse-mvp:latest flask --app app.interfaces.api.main run --host 0.0.0.0
+```
+
+O parâmetro `-p 5000:5000` publica a porta, e o `--host 0.0.0.0` permite que o navegador da sua máquina acesse o servidor dentro do contêiner. Depois, abra `http://127.0.0.1:5000/apidocs/`.
+
+### Documentação interativa (Swagger)
+
+Com o servidor rodando, abra:
+
+**http://127.0.0.1:5000/apidocs/**
+
+Nessa página é possível ver o formato de cada requisição e resposta e testar todas as rotas pelo navegador (botões *Try it out* e *Execute*). A especificação em JSON fica em `http://127.0.0.1:5000/apispec_1.json`.
+
+### Rotas disponíveis
+
+| Método | Rota | O que faz | Respostas |
+| --- | --- | --- | --- |
+| GET | `/` | Verifica se a API está no ar | 200 |
+| GET | `/itens` | Lista todos os itens (lista vazia se não houver nenhum) | 200 |
+| POST | `/itens` | Cadastra um novo item | 201, 400 |
+| GET | `/itens/<item_id>` | Busca um item pelo id | 200, 404 |
+| PUT | `/itens/<item_id>` | Atualiza os dados de um item | 200, 400, 404 |
+| DELETE | `/itens/<item_id>` | Remove um item | 204, 404 |
+
+O `item_id` é o campo `id` do item (gerado pela API), e não o `id_doador`.
+
+### Valores aceitos
+
+| Campo | Valores |
+| --- | --- |
+| `tipo` | `caderno`, `estojo`, `livro`, `mochila`, `lápis`, `caneta`, `outro` |
+| `estado_conservacao` | `perfeito estado`, `bom estado`, `estado regular` |
+| `disponibilidade` | `disponivel`, `indisponivel` |
+| `id_doador` | UUID válido, por exemplo `550e8400-e29b-41d4-a716-446655440000` |
+| `id_ponto_coleta` | número inteiro positivo |
+
+Os textos precisam ser enviados exatamente assim, inclusive com espaços (`bom estado`).
+
+### Exemplos de requisição e resposta
+
+Os exemplos podem ser reproduzidos no Postman ou na página `/apidocs/`.
+
+#### Cadastrar um item
+
+`POST http://127.0.0.1:5000/itens`
+
+Corpo (JSON):
+
+```json
+{
+  "nome": "Caderno 10 matérias",
+  "tipo": "caderno",
+  "descricao": "Caderno espiral, poucas folhas usadas",
+  "estado_conservacao": "bom estado",
+  "id_ponto_coleta": 1,
+  "id_doador": "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+Resposta `201 Created`:
+
+```json
+{
+  "criado_em": "2026-12-14T16:58:06.281829+00:00",
+  "descricao": "Caderno espiral, poucas folhas usadas",
+  "disponibilidade": "disponivel",
+  "estado_conservacao": "bom estado",
+  "id": "d3e312af-ac1c-4ab9-a5a3-e4986bd4eb21",
+  "id_doador": "550e8400-e29b-41d4-a716-446655440000",
+  "id_ponto_coleta": 1,
+  "nome": "Caderno 10 matérias",
+  "tipo": "caderno"
+}
+```
+
+O `id`, a `disponibilidade` e o `criado_em` são gerados pela API.
+
+Respostas `400 Bad Request` (dados inválidos). A mensagem muda conforme o erro:
+
+```json
+{ "mensagem": "Campo obrigatório: id_doador" }
+```
+
+```json
+{ "mensagem": "'xyz' is not a valid TipoItem" }
+```
+
+```json
+{ "mensagem": "ID deve ser um UUID válido!" }
+```
+
+#### Listar os itens
+
+`GET http://127.0.0.1:5000/itens`
+
+Resposta `200 OK`: uma lista com os itens no formato do exemplo acima. Se não houver itens, a resposta é `[]`.
+
+#### Buscar um item
+
+`GET http://127.0.0.1:5000/itens/d3e312af-ac1c-4ab9-a5a3-e4986bd4eb21`
+
+Resposta `200 OK`: o item no formato do exemplo de cadastro.
+
+Resposta `404 Not Found` (id inexistente):
+
+```json
+{ "mensagem": "Recurso não encontrado" }
+```
+
+#### Atualizar um item
+
+`PUT http://127.0.0.1:5000/itens/d3e312af-ac1c-4ab9-a5a3-e4986bd4eb21`
+
+O corpo precisa ter **todos** os campos abaixo. O `id_doador` não pode ser alterado.
+
+```json
+{
+  "nome": "Caderno 10 matérias",
+  "tipo": "caderno",
+  "descricao": "Caderno espiral, sem folhas usadas",
+  "estado_conservacao": "bom estado",
+  "disponibilidade": "indisponivel",
+  "id_ponto_coleta": 1
+}
+```
+
+Resposta `200 OK`: o item com os dados atualizados. Se faltar um campo, a resposta é `400` com a mensagem `Campo obrigatório: <campo>`. Se o id não existir, a resposta é `404`.
+
+#### Remover um item
+
+`DELETE http://127.0.0.1:5000/itens/d3e312af-ac1c-4ab9-a5a3-e4986bd4eb21`
+
+Resposta `204 No Content`, sem corpo. Se o id não existir, a resposta é `404`.
+
+### Possíveis usos da nossa API
+
+Uma escola da rede pública, uma ONG ou um projeto social que organiza campanhas de arrecadação de material escolar poderia usar a API do iUse para mostrar, no próprio site ou em um painel da campanha, a lista de itens que já foram doados e estão disponíveis. Em vez de digitar tudo de novo, o sistema da organização consulta o `GET /itens` e exibe cadernos, mochilas e outros materiais com o estado de conservação e o ponto de coleta onde cada um pode ser retirado.
+
+A mesma API permite que um aplicativo ou formulário de uma parceira cadastre doações pelo `POST /itens` e marque um item como indisponível pelo `PUT /itens/<item_id>` quando ele for retirado. Assim, quem doa, quem organiza e quem recebe trabalham com a mesma informação atualizada, e o material chega mais rápido a quem precisa.
 
 ## Estrutura de pastas
 ```bash
@@ -186,7 +357,7 @@ iuse-backend/
 - **app/domain/models**: Entidades do negócio (UML), como ```Usuario```, ```Doador```, ```Beneficiario```,  ```Item```, ```Reserva```, ```PontoColeta```, ```Entrega```, ```Retirada``` e ```Impacto```.
 - **app/domain/mixins**: Comportamentos reutilizáveis, como ```AutenticavelMixin```,
 - **app/services**: Regras de aplicação, incluindo **Login/Logout**, orquestração de fluxos, validações entre entidades.
-- **app/interfaces**: Camada de interação com usuário (**CLI** e, no futuro, ```API / Web```)
+- **app/interfaces**: Camada de interação com usuário (**CLI** e **API REST**)
 
 ## Fluxo de execução
 O ```main.py``` atua apenas como ponto de entrada da aplicação, delegando a execução para a camada de interface. Os fluxos de uso e simulações encontram-se na camada interfaces, enquanto os testes automatizados estão isolados na pasta tests, seguindo boas práticas de arquitetura.
@@ -216,3 +387,5 @@ Aqui estão algumas imagens que ilustram a execução do código.
 
 <img src="docs/imagens/testes_da_parte_de_ivanildo.png" width="300"/>
 <img src="docs/imagens/testes.jpg" width="300"/>
+
+
