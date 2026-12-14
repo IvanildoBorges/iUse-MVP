@@ -88,3 +88,48 @@ def buscar_item(item_id):
     if item is None:
         abort(404)
     return jsonify(item_para_dict(item)), 200
+
+
+CAMPOS_ATUALIZAVEIS = [
+    "nome", "tipo", "descricao", "estado_conservacao",
+    "disponibilidade", "id_ponto_coleta",
+]
+
+
+@app.route("/itens/<item_id>", methods=["PUT"])
+def atualizar_item(item_id):
+    item_atual = itens.get(item_id)
+    if item_atual is None:
+        abort(404)
+
+    dados = request.get_json(silent=True)
+    if not dados:
+        raise ValueError("Envie os dados do item em formato JSON")
+
+    for campo in CAMPOS_ATUALIZAVEIS:
+        if campo not in dados:
+            raise ValueError(f"Campo obrigatório: {campo}")
+
+    item_novo = Item(
+        nome=dados["nome"],
+        categoria=TipoItem(dados["tipo"]),
+        descricao=dados["descricao"],
+        estado_conservacao=EstadoConservacao(dados["estado_conservacao"]),
+        id_ponto_coleta=dados["id_ponto_coleta"],
+        id_doador=item_atual.id_doador,
+        disponibilidade=Disponibilidade(dados["disponibilidade"]),
+        id=item_atual.id,
+        criado_em=item_atual.criado_em,
+    )
+
+    itens[item_novo.id] = item_novo
+    return jsonify(item_para_dict(item_novo)), 200
+
+
+@app.route("/itens/<item_id>", methods=["DELETE"])
+def remover_item(item_id):
+    if item_id not in itens:
+        abort(404)
+
+    del itens[item_id]
+    return "", 204
