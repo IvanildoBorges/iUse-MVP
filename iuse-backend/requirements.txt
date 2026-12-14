@@ -7,3 +7,4 @@ pluggy==1.6.0
 Pygments==2.19.2
 pytest==9.0.2
 pytest-flask
+flasgger==0.9.7.1

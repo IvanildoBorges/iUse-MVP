@@ -1,4 +1,5 @@
 from flask import Flask, jsonify, request, abort
+from flasgger import Swagger
 
 from app.domain.models.Item import Item
 from app.domain.enums.tipo_item import TipoItem
@@ -8,6 +9,8 @@ from app.domain.enums.disponibilidade import Disponibilidade
 
 app = Flask(__name__)
 app.json.ensure_ascii = False
+
+swagger = Swagger(app)
 
 # TRATADORES DE ERRO (respostas para quando algo dá errado) 
 
@@ -41,11 +44,26 @@ def item_para_dict(item):
     }
 
 
-# ===== ROTAS =====
+# ===== ROTAS ===== #
 @app.route("/", methods=["GET"])
 def raiz():
+    """
+    Verifica se a API está no ar
+    ---
+    tags:
+      - Geral
+    responses:
+      200:
+        description: A API está funcionando
+        schema:
+          type: object
+          properties:
+            mensagem:
+              type: string
+              example: iUse API no ar
+    """
     return jsonify({"mensagem": "iUse API no ar"}), 200
-
+    
 
 @app.route("/itens", methods=["GET"])
 def listar_itens():
