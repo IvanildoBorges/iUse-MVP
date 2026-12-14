@@ -142,6 +142,60 @@ def criar_item():
 
 @app.route("/itens/<item_id>", methods=["GET"])
 def buscar_item(item_id):
+    """
+    Busca um item pelo id
+    ---
+    tags:
+      - Itens
+    parameters:
+      - name: item_id
+        in: path
+        type: string
+        required: true
+        description: Id do item (o campo "id", e não o "id_doador")
+        example: a30061bb-b5b4-43f1-ad7f-448e0a369c73
+    responses:
+      200:
+        description: Item encontrado
+        schema:
+          type: object
+          properties:
+            id:
+              type: string
+              example: a30061bb-b5b4-43f1-ad7f-448e0a369c73
+            nome:
+              type: string
+              example: Caderno 10 matérias
+            tipo:
+              type: string
+              example: caderno
+            descricao:
+              type: string
+              example: Caderno espiral, poucas folhas usadas
+            estado_conservacao:
+              type: string
+              example: bom estado
+            disponibilidade:
+              type: string
+              example: disponivel
+            id_ponto_coleta:
+              type: integer
+              example: 1
+            id_doador:
+              type: string
+              example: 550e8400-e29b-41d4-a716-446655440000
+            criado_em:
+              type: string
+              example: "2026-12-13T21:50:00"
+      404:
+        description: Não existe item com esse id
+        schema:
+          type: object
+          properties:
+            mensagem:
+              type: string
+              example: Recurso não encontrado
+    """
     item = itens.get(item_id)
     if item is None:
         abort(404)
@@ -186,6 +240,30 @@ def atualizar_item(item_id):
 
 @app.route("/itens/<item_id>", methods=["DELETE"])
 def remover_item(item_id):
+    """
+    Remove um item pelo id
+    ---
+    tags:
+      - Itens
+    parameters:
+      - name: item_id
+        in: path
+        type: string
+        required: true
+        description: Id do item (o campo "id", e não o "id_doador")
+        example: a30061bb-b5b4-43f1-ad7f-448e0a369c73
+    responses:
+      204:
+        description: Item removido (a resposta não tem corpo)
+      404:
+        description: Não existe item com esse id
+        schema:
+          type: object
+          properties:
+            mensagem:
+              type: string
+              example: Recurso não encontrado
+    """
     if item_id not in itens:
         abort(404)
 
