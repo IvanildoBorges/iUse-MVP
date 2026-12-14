@@ -1,0 +1,90 @@
+from flask import Flask, jsonify, request, abort
+
+from app.domain.models.Item import Item
+from app.domain.enums.tipo_item import TipoItem
+from app.domain.enums.estado_conservacao import EstadoConservacao
+from app.domain.enums.disponibilidade import Disponibilidade
+
+
+app = Flask(__name__)
+app.json.ensure_ascii = False
+
+# TRATADORES DE ERRO (respostas para quando algo dá errado) 
+
+@app.errorhandler(ValueError)
+def erro_de_validacao(erro):
+    return jsonify({"mensagem": str(erro)}), 400
+
+
+@app.errorhandler(404)
+def nao_encontrado(erro):
+    return jsonify({"mensagem": "Recurso não encontrado"}), 404
+
+
+# =====ARMAZENAMENTO EM MEMÓRIA (o nosso "banco de dados") =====
+
+itens = {}
+
+
+# ===== FUNÇÃO AUXILIAR (transforma um Item em dicionário) =====
+def item_para_dict(item):
+    return {
+        "id": item.id,
+        "nome": item.nome,
+        "tipo": item.tipo.value,
+        "descricao": item.descricao,
+        "estado_conservacao": item.estado_conservacao.value,
+        "disponibilidade": item.disponibilidade.value,
+        "id_ponto_coleta": item.id_ponto_coleta,
+        "id_doador": item.id_doador,
+        "criado_em": item.criado_em.isoformat(),
+    }
+
+
+# ===== ROTAS =====
+@app.route("/", methods=["GET"])
+def raiz():
+    return jsonify({"mensagem": "iUse API no ar"}), 200
+
+
+@app.route("/itens", methods=["GET"])
+def listar_itens():
+    lista = [item_para_dict(item) for item in itens.values()]
+    return jsonify(lista), 200
+
+
+CAMPOS_OBRIGATORIOS = [
+    "nome", "tipo", "descricao",
+    "estado_conservacao", "id_ponto_coleta", "id_doador",
+]
+
+
+@app.route("/itens", methods=["POST"])
+def criar_item():
+    dados = request.get_json(silent=True)
+    if not dados:
+        raise ValueError("Envie os dados do item em formato JSON")
+
+    for campo in CAMPOS_OBRIGATORIOS:
+        if campo not in dados:
+            raise ValueError(f"Campo obrigatório: {campo}")
+
+    item = Item(
+        nome=dados["nome"],
+        categoria=TipoItem(dados["tipo"]),
+        descricao=dados["descricao"],
+        estado_conservacao=EstadoConservacao(dados["estado_conservacao"]),
+        id_ponto_coleta=dados["id_ponto_coleta"],
+        id_doador=dados["id_doador"],
+    )
+
+    itens[item.id] = item
+    return jsonify(item_para_dict(item)), 201
+
+
+@app.route("/itens/<item_id>", methods=["GET"])
+def buscar_item(item_id):
+    item = itens.get(item_id)
+    if item is None:
+        abort(404)
+    return jsonify(item_para_dict(item)), 200
