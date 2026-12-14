@@ -10,7 +10,106 @@ from app.domain.enums.disponibilidade import Disponibilidade
 app = Flask(__name__)
 app.json.ensure_ascii = False
 
-swagger = Swagger(app)
+TEMPLATE_SWAGGER = {
+    "info": {
+        "title": "iUse API",
+        "description": "API para doação de materiais escolares",
+        "version": "1.0.0",
+    },
+    "definitions": {
+        "Item": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "example": "a30061bb-b5b4-43f1-ad7f-448e0a369c73",
+                },
+                "nome": {"type": "string", "example": "Caderno 10 matérias"},
+                "tipo": {"type": "string", "example": "caderno"},
+                "descricao": {
+                    "type": "string",
+                    "example": "Caderno espiral, poucas folhas usadas",
+                },
+                "estado_conservacao": {
+                    "type": "string",
+                    "example": "bom estado",
+                },
+                "disponibilidade": {
+                    "type": "string",
+                    "example": "disponivel",
+                },
+                "id_ponto_coleta": {"type": "integer", "example": 1},
+                "id_doador": {
+                    "type": "string",
+                    "example": "550e8400-e29b-41d4-a716-446655440000",
+                },
+                "criado_em": {
+                    "type": "string",
+                    "example": "2026-12-13T21:50:00",
+                },
+            },
+        },
+        "ItemNovo": {
+            "type": "object",
+            "required": [
+                "nome", "tipo", "descricao",
+                "estado_conservacao", "id_ponto_coleta", "id_doador",
+            ],
+            "properties": {
+                "nome": {"type": "string", "example": "Caderno 10 matérias"},
+                "tipo": {"type": "string", "example": "caderno"},
+                "descricao": {
+                    "type": "string",
+                    "example": "Caderno espiral, poucas folhas usadas",
+                },
+                "estado_conservacao": {
+                    "type": "string",
+                    "example": "bom estado",
+                },
+                "id_ponto_coleta": {"type": "integer", "example": 1},
+                "id_doador": {
+                    "type": "string",
+                    "example": "550e8400-e29b-41d4-a716-446655440000",
+                },
+            },
+        },
+        "ItemAtualizado": {
+            "type": "object",
+            "required": [
+                "nome", "tipo", "descricao", "estado_conservacao",
+                "disponibilidade", "id_ponto_coleta",
+            ],
+            "properties": {
+                "nome": {"type": "string", "example": "Caderno 10 matérias"},
+                "tipo": {"type": "string", "example": "caderno"},
+                "descricao": {
+                    "type": "string",
+                    "example": "Caderno espiral, poucas folhas usadas",
+                },
+                "estado_conservacao": {
+                    "type": "string",
+                    "example": "bom estado",
+                },
+                "disponibilidade": {
+                    "type": "string",
+                    "example": "disponivel",
+                },
+                "id_ponto_coleta": {"type": "integer", "example": 1},
+            },
+        },
+        "Erro": {
+            "type": "object",
+            "properties": {
+                "mensagem": {
+                    "type": "string",
+                    "example": "Campo obrigatório: id_doador",
+                },
+            },
+        },
+    },
+}
+
+swagger = Swagger(app, template=TEMPLATE_SWAGGER)
 
 
 # TRATADORES DE ERRO (respostas para quando algo dá errado)
@@ -119,6 +218,27 @@ CAMPOS_OBRIGATORIOS = [
 
 @app.route("/itens", methods=["POST"])
 def criar_item():
+    """
+    Cadastra um novo item
+    ---
+    tags:
+      - Itens
+    parameters:
+      - name: corpo
+        in: body
+        required: true
+        schema:
+          $ref: '#/definitions/ItemNovo'
+    responses:
+      201:
+        description: Item cadastrado
+        schema:
+          $ref: '#/definitions/Item'
+      400:
+        description: Dados inválidos (campo faltando ou valor errado)
+        schema:
+          $ref: '#/definitions/Erro'
+    """
     dados = request.get_json(silent=True)
     if not dados:
         raise ValueError("Envie os dados do item em formato JSON")
@@ -210,6 +330,36 @@ CAMPOS_ATUALIZAVEIS = [
 
 @app.route("/itens/<item_id>", methods=["PUT"])
 def atualizar_item(item_id):
+    """
+    Atualiza os dados de um item
+    ---
+    tags:
+      - Itens
+    parameters:
+      - name: item_id
+        in: path
+        type: string
+        required: true
+        description: Id do item (o campo "id", e não o "id_doador")
+      - name: corpo
+        in: body
+        required: true
+        schema:
+          $ref: '#/definitions/ItemAtualizado'
+    responses:
+      200:
+        description: Item atualizado
+        schema:
+          $ref: '#/definitions/Item'
+      400:
+        description: Dados inválidos (campo faltando ou valor errado)
+        schema:
+          $ref: '#/definitions/Erro'
+      404:
+        description: Não existe item com esse id
+        schema:
+          $ref: '#/definitions/Erro'
+    """
     item_atual = itens.get(item_id)
     if item_atual is None:
         abort(404)
