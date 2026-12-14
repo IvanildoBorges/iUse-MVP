@@ -12,8 +12,8 @@ app.json.ensure_ascii = False
 
 swagger = Swagger(app)
 
-# TRATADORES DE ERRO (respostas para quando algo dá errado) 
 
+# TRATADORES DE ERRO (respostas para quando algo dá errado)
 @app.errorhandler(ValueError)
 def erro_de_validacao(erro):
     return jsonify({"mensagem": str(erro)}), 400
@@ -25,7 +25,6 @@ def nao_encontrado(erro):
 
 
 # =====ARMAZENAMENTO EM MEMÓRIA (o nosso "banco de dados") =====
-
 itens = {}
 
 
@@ -63,10 +62,51 @@ def raiz():
               example: iUse API no ar
     """
     return jsonify({"mensagem": "iUse API no ar"}), 200
-    
+
 
 @app.route("/itens", methods=["GET"])
 def listar_itens():
+    """
+    Lista todos os itens cadastrados
+    ---
+    tags:
+      - Itens
+    responses:
+      200:
+        description: Lista de itens (vazia se não houver nenhum)
+        schema:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                example: a30061bb-b5b4-43f1-ad7f-448e0a369c73
+              nome:
+                type: string
+                example: Caderno 10 matérias
+              tipo:
+                type: string
+                example: caderno
+              descricao:
+                type: string
+                example: Caderno espiral, poucas folhas usadas
+              estado_conservacao:
+                type: string
+                example: bom estado
+              disponibilidade:
+                type: string
+                example: disponivel
+              id_ponto_coleta:
+                type: integer
+                example: 1
+              id_doador:
+                type: string
+                example: 550e8400-e29b-41d4-a716-446655440000
+              criado_em:
+                type: string
+                example: "2026-12-13T21:50:00"
+    """
     lista = [item_para_dict(item) for item in itens.values()]
     return jsonify(lista), 200
 
