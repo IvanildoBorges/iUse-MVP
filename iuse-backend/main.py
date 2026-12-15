@@ -1,4 +1,6 @@
-from app.interfaces.cli import iniciar_aplicacao
+import os
+
+from app.interfaces.api.main import app
 
 if __name__ == "__main__":
-    iniciar_aplicacao()
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "5000")))

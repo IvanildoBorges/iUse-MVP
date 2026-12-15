@@ -26,6 +26,9 @@ def test_criar_item_com_dados_validos(item_mochila_escolar):
     assert item_mochila_escolar.disponibilidade == Disponibilidade.DISPONIVEL
     assert item_mochila_escolar.id is not None
     assert item_mochila_escolar.criado_em is not None
+    assert item_mochila_escolar.quantidade_total == 1
+    assert item_mochila_escolar.quantidade_disponivel == 1
+    assert item_mochila_escolar.limite_por_beneficiario == 1
 
 def test_criar_item_com_uuid_customizado():
     """Teste para criar um item com UUID customizado"""
@@ -77,6 +80,19 @@ def test_descricao_invalida():
             estado_conservacao=EstadoConservacao.BOM,
             id_ponto_coleta=1,
             id_doador="550e8400-e29b-41d4-a716-446655440000"
+        )
+
+def test_quantidades_invalidas():
+    with pytest.raises(ValueError, match="Quantidade disponível não pode exceder"):
+        Item(
+            nome="Mochila",
+            categoria=TipoItem.MOCHILA,
+            descricao="Mochila escolar",
+            estado_conservacao=EstadoConservacao.BOM,
+            id_ponto_coleta=1,
+            id_doador="550e8400-e29b-41d4-a716-446655440000",
+            quantidade_total=2,
+            quantidade_disponivel=3,
         )
 
 def test_estado_conservacao_invalido():

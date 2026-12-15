@@ -16,7 +16,10 @@ class Item:
         id_doador: str,
         disponibilidade: Disponibilidade = Disponibilidade.DISPONIVEL,
         id: str | None = None,
-        criado_em: datetime | None = None
+        criado_em: datetime | None = None,
+        quantidade_total: int = 1,
+        quantidade_disponivel: int | None = None,
+        limite_por_beneficiario: int = 1,
     ):
         self.__id = validar_uuid(id if id else str(uuid4()))    # Identidade
         self.nome = nome
@@ -27,6 +30,13 @@ class Item:
         self.id_ponto_coleta = id_ponto_coleta
         self.id_doador = validar_uuid(id_doador)
         self.__criado_em = criado_em if criado_em else datetime.now(UTC)
+        self.quantidade_total = quantidade_total
+        self.quantidade_disponivel = (
+            quantidade_total
+            if quantidade_disponivel is None
+            else quantidade_disponivel
+        )
+        self.limite_por_beneficiario = limite_por_beneficiario
 
     # ========= ID =========
     @property
@@ -104,6 +114,52 @@ class Item:
     @id_doador.setter
     def id_doador(self, value: str):
         self._id_doador = validar_uuid(value)
+
+    # ========= QUANTIDADES =========
+    @property
+    def quantidade_total(self) -> int:
+        return self._quantidade_total
+    @quantidade_total.setter
+    def quantidade_total(self, value: int):
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError("Quantidade total deve ser um inteiro positivo!")
+        if (
+            hasattr(self, "_quantidade_disponivel")
+            and self._quantidade_disponivel > value
+        ):
+            raise ValueError(
+                "Quantidade disponível não pode exceder a quantidade total!"
+            )
+        self._quantidade_total = value
+
+    @property
+    def quantidade_disponivel(self) -> int:
+        return self._quantidade_disponivel
+    @quantidade_disponivel.setter
+    def quantidade_disponivel(self, value: int):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(
+                "Quantidade disponível deve ser um inteiro não negativo!"
+            )
+        if (
+            hasattr(self, "_quantidade_total")
+            and value > self._quantidade_total
+        ):
+            raise ValueError(
+                "Quantidade disponível não pode exceder a quantidade total!"
+            )
+        self._quantidade_disponivel = value
+
+    @property
+    def limite_por_beneficiario(self) -> int:
+        return self._limite_por_beneficiario
+    @limite_por_beneficiario.setter
+    def limite_por_beneficiario(self, value: int):
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError(
+                "Limite por beneficiário deve ser um inteiro positivo!"
+            )
+        self._limite_por_beneficiario = value
 
     # ========= REGRAS DE NEGÓCIO =========
     def tornar_indisponivel(self):

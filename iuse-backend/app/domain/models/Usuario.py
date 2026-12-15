@@ -1,6 +1,6 @@
 from datetime import datetime, UTC
 from uuid import uuid4
-import hashlib
+from werkzeug.security import check_password_hash, generate_password_hash
 from app.utils.validadores import (validar_email, validar_nome, validar_uuid)
 from app.domain.mixins.autenticavel_mixin import AutenticavelMixin
 
@@ -47,14 +47,15 @@ class Usuario(AutenticavelMixin):
     def senha(self, valor: str):
         if len(valor) < 6:
             raise ValueError("Senha deve ter no mínimo 6 caracteres!")
-        self.__senha_hash = self.__gerar_hash(valor)
+        self.__senha_hash = generate_password_hash(valor)
 
-    def __gerar_hash(self, senha: str) -> str:
-        return hashlib.sha256(senha.encode()).hexdigest()
+    @property
+    def senha_hash(self) -> str:
+        return self.__senha_hash
 
     # Método exigido pelo mixin
     def verificar_senha(self, senha: str) -> bool:
-        return self.__senha_hash == self.__gerar_hash(senha)
+        return check_password_hash(self.__senha_hash, senha)
 
     # ===== Representações =====
     def __repr__(self):

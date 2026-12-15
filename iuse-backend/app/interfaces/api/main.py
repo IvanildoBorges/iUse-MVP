@@ -1,288 +1,192 @@
-from flask import Flask, jsonify, request, abort
+import os
+import sqlite3
+from pathlib import Path
+
 from flasgger import Swagger
+from flask import Blueprint, Flask, abort, jsonify, request
+from flask.json.provider import DefaultJSONProvider
 
-from app.domain.models.Item import Item
-from app.domain.enums.tipo_item import TipoItem
-from app.domain.enums.estado_conservacao import EstadoConservacao
-from app.domain.enums.disponibilidade import Disponibilidade
-
-
-app = Flask(__name__)
-app.json.ensure_ascii = False
-
-TEMPLATE_SWAGGER = {
-    "info": {
-        "title": "iUse API",
-        "description": "API para doação de materiais escolares",
-        "version": "1.0.0",
-    },
-    "definitions": {
-        "Item": {
-            "type": "object",
-            "properties": {
-                "id": {
-                    "type": "string",
-                    "example": "a30061bb-b5b4-43f1-ad7f-448e0a369c73",
-                },
-                "nome": {"type": "string", "example": "Caderno 10 matérias"},
-                "tipo": {"type": "string", "example": "caderno"},
-                "descricao": {
-                    "type": "string",
-                    "example": "Caderno espiral, poucas folhas usadas",
-                },
-                "estado_conservacao": {
-                    "type": "string",
-                    "example": "bom estado",
-                },
-                "disponibilidade": {
-                    "type": "string",
-                    "example": "disponivel",
-                },
-                "id_ponto_coleta": {"type": "integer", "example": 1},
-                "id_doador": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440000",
-                },
-                "criado_em": {
-                    "type": "string",
-                    "example": "2026-12-13T21:50:00",
-                },
-            },
-        },
-        "ItemNovo": {
-            "type": "object",
-            "required": [
-                "nome", "tipo", "descricao",
-                "estado_conservacao", "id_ponto_coleta", "id_doador",
-            ],
-            "properties": {
-                "nome": {"type": "string", "example": "Caderno 10 matérias"},
-                "tipo": {"type": "string", "example": "caderno"},
-                "descricao": {
-                    "type": "string",
-                    "example": "Caderno espiral, poucas folhas usadas",
-                },
-                "estado_conservacao": {
-                    "type": "string",
-                    "example": "bom estado",
-                },
-                "id_ponto_coleta": {"type": "integer", "example": 1},
-                "id_doador": {
-                    "type": "string",
-                    "example": "550e8400-e29b-41d4-a716-446655440000",
-                },
-            },
-        },
-        "ItemAtualizado": {
-            "type": "object",
-            "required": [
-                "nome", "tipo", "descricao", "estado_conservacao",
-                "disponibilidade", "id_ponto_coleta",
-            ],
-            "properties": {
-                "nome": {"type": "string", "example": "Caderno 10 matérias"},
-                "tipo": {"type": "string", "example": "caderno"},
-                "descricao": {
-                    "type": "string",
-                    "example": "Caderno espiral, poucas folhas usadas",
-                },
-                "estado_conservacao": {
-                    "type": "string",
-                    "example": "bom estado",
-                },
-                "disponibilidade": {
-                    "type": "string",
-                    "example": "disponivel",
-                },
-                "id_ponto_coleta": {"type": "integer", "example": 1},
-            },
-        },
-        "Erro": {
-            "type": "object",
-            "properties": {
-                "mensagem": {
-                    "type": "string",
-                    "example": "Campo obrigatório: id_doador",
-                },
-            },
-        },
-    },
-}
-
-swagger = Swagger(app, template=TEMPLATE_SWAGGER)
+from app.infrastructure import item_repository, profile_repository
+from app.infrastructure.database import register_database
+from app.services import api_service
 
 
-# TRATADORES DE ERRO (respostas para quando algo dá errado)
-@app.errorhandler(ValueError)
-def erro_de_validacao(erro):
-    return jsonify({"mensagem": str(erro)}), 400
+class IUseJSONProvider(DefaultJSONProvider):
+    ensure_ascii: bool = False
 
 
-@app.errorhandler(404)
-def nao_encontrado(erro):
-    return jsonify({"mensagem": "Recurso não encontrado"}), 404
+class IUseFlask(Flask):
+    json_provider_class = IUseJSONProvider
 
 
-# =====ARMAZENAMENTO EM MEMÓRIA (o nosso "banco de dados") =====
-itens = {}
+api = Blueprint("api", __name__)
 
 
-# ===== FUNÇÃO AUXILIAR (transforma um Item em dicionário) =====
-def item_para_dict(item):
-    return {
-        "id": item.id,
-        "nome": item.nome,
-        "tipo": item.tipo.value,
-        "descricao": item.descricao,
-        "estado_conservacao": item.estado_conservacao.value,
-        "disponibilidade": item.disponibilidade.value,
-        "id_ponto_coleta": item.id_ponto_coleta,
-        "id_doador": item.id_doador,
-        "criado_em": item.criado_em.isoformat(),
-    }
-
-
-# ===== ROTAS ===== #
-@app.route("/", methods=["GET"])
+@api.get("/")
 def raiz():
-    """
-    Verifica se a API está no ar
+    """Verifica se a API está disponível.
     ---
     tags:
       - Geral
     responses:
       200:
-        description: A API está funcionando
-        schema:
-          type: object
-          properties:
-            mensagem:
-              type: string
-              example: iUse API no ar
+        description: API em funcionamento.
     """
     return jsonify({"mensagem": "iUse API no ar"}), 200
 
 
-@app.route("/itens", methods=["GET"])
-def listar_itens():
-    """
-    Lista todos os itens cadastrados
+@api.post("/doadores")
+def criar_doador():
+    """Cadastra um usuário com perfil de doador.
     ---
     tags:
-      - Itens
-    responses:
-      200:
-        description: Lista de itens (vazia se não houver nenhum)
-        schema:
-          type: array
-          items:
-            type: object
-            properties:
-              id:
-                type: string
-                example: a30061bb-b5b4-43f1-ad7f-448e0a369c73
-              nome:
-                type: string
-                example: Caderno 10 matérias
-              tipo:
-                type: string
-                example: caderno
-              descricao:
-                type: string
-                example: Caderno espiral, poucas folhas usadas
-              estado_conservacao:
-                type: string
-                example: bom estado
-              disponibilidade:
-                type: string
-                example: disponivel
-              id_ponto_coleta:
-                type: integer
-                example: 1
-              id_doador:
-                type: string
-                example: 550e8400-e29b-41d4-a716-446655440000
-              criado_em:
-                type: string
-                example: "2026-12-13T21:50:00"
-    """
-    lista = [item_para_dict(item) for item in itens.values()]
-    return jsonify(lista), 200
-
-
-CAMPOS_OBRIGATORIOS = [
-    "nome", "tipo", "descricao",
-    "estado_conservacao", "id_ponto_coleta", "id_doador",
-]
-
-
-@app.route("/itens", methods=["POST"])
-def criar_item():
-    """
-    Cadastra um novo item
-    ---
-    tags:
-      - Itens
+      - Usuários
     parameters:
-      - name: corpo
-        in: body
+      - in: body
+        name: corpo
         required: true
-        schema:
-          $ref: '#/definitions/ItemNovo'
-    responses:
-      201:
-        description: Item cadastrado
-        schema:
-          $ref: '#/definitions/Item'
-      400:
-        description: Dados inválidos (campo faltando ou valor errado)
-        schema:
-          $ref: '#/definitions/Erro'
-    """
-    dados = request.get_json(silent=True)
-    if not dados:
-        raise ValueError("Envie os dados do item em formato JSON")
-
-    for campo in CAMPOS_OBRIGATORIOS:
-        if campo not in dados:
-            raise ValueError(f"Campo obrigatório: {campo}")
-
-    item = Item(
-        nome=dados["nome"],
-        categoria=TipoItem(dados["tipo"]),
-        descricao=dados["descricao"],
-        estado_conservacao=EstadoConservacao(dados["estado_conservacao"]),
-        id_ponto_coleta=dados["id_ponto_coleta"],
-        id_doador=dados["id_doador"],
-    )
-
-    itens[item.id] = item
-    return jsonify(item_para_dict(item)), 201
-
-
-@app.route("/itens/<item_id>", methods=["GET"])
-def buscar_item(item_id):
-    """
-    Busca um item pelo id
-    ---
-    tags:
-      - Itens
-    parameters:
-      - name: item_id
-        in: path
-        type: string
-        required: true
-        description: Id do item (o campo "id", e não o "id_doador")
-        example: a30061bb-b5b4-43f1-ad7f-448e0a369c73
-    responses:
-      200:
-        description: Item encontrado
         schema:
           type: object
+          required: [nome, email, senha]
           properties:
-            id:
+            nome:
               type: string
-              example: a30061bb-b5b4-43f1-ad7f-448e0a369c73
+              example: Ana Souza
+            email:
+              type: string
+              example: ana@example.com
+            senha:
+              type: string
+              example: senha-segura
+    responses:
+      201:
+        description: Doador cadastrado.
+      400:
+        description: Dados inválidos.
+      409:
+        description: E-mail já cadastrado.
+    """
+    perfil = api_service.criar_perfil("doador", _json_body())
+    return jsonify(perfil), 201
+
+
+@api.post("/beneficiarios")
+def criar_beneficiario():
+    """Cadastra um usuário com perfil de beneficiário.
+    ---
+    tags:
+      - Usuários
+    parameters:
+      - in: body
+        name: corpo
+        required: true
+        schema:
+          type: object
+          required: [nome, email, senha]
+          properties:
+            nome:
+              type: string
+            email:
+              type: string
+            senha:
+              type: string
+    responses:
+      201:
+        description: Beneficiário cadastrado.
+      400:
+        description: Dados inválidos.
+      409:
+        description: E-mail já cadastrado.
+    """
+    perfil = api_service.criar_perfil("beneficiario", _json_body())
+    return jsonify(perfil), 201
+
+
+@api.get("/pontos-de-coleta")
+def listar_pontos_de_coleta():
+    """Lista pontos de coleta ativos.
+    ---
+    tags:
+      - Pontos de coleta
+    responses:
+      200:
+        description: Lista de pontos de coleta.
+    """
+    return jsonify(profile_repository.listar_pontos_de_coleta()), 200
+
+
+@api.post("/pontos-de-coleta")
+def criar_ponto_de_coleta():
+    """Cadastra um ponto de coleta.
+    ---
+    tags:
+      - Pontos de coleta
+    parameters:
+      - in: body
+        name: corpo
+        required: true
+        schema:
+          type: object
+          required: [nome_do_local, endereco, cidade, estado, cep, latitude, longitude]
+          properties:
+            nome_do_local:
+              type: string
+              example: Escola Municipal Central
+            endereco:
+              type: string
+              example: Rua das Flores, 10
+            cidade:
+              type: string
+              example: Juazeiro do Norte
+            estado:
+              type: string
+              example: CE
+            cep:
+              type: string
+              example: "63000-000"
+            latitude:
+              type: number
+              example: -7.2131
+            longitude:
+              type: number
+              example: -39.3153
+    responses:
+      201:
+        description: Ponto de coleta cadastrado.
+      400:
+        description: Dados inválidos.
+    """
+    ponto = api_service.criar_ponto_de_coleta(_json_body())
+    return jsonify(ponto), 201
+
+
+@api.get("/itens")
+def listar_itens():
+    """Lista os itens cadastrados.
+    ---
+    tags:
+      - Itens
+    responses:
+      200:
+        description: Lista de itens; vazia quando não há registros.
+    """
+    return jsonify(item_repository.listar_itens()), 200
+
+
+@api.post("/itens")
+def criar_item():
+    """Cadastra um item doado.
+    ---
+    tags:
+      - Itens
+    parameters:
+      - in: body
+        name: corpo
+        required: true
+        schema:
+          type: object
+          required: [nome, tipo, descricao, estado_conservacao, id_ponto_coleta, id_doador]
+          properties:
             nome:
               type: string
               example: Caderno 10 matérias
@@ -291,131 +195,176 @@ def buscar_item(item_id):
               example: caderno
             descricao:
               type: string
-              example: Caderno espiral, poucas folhas usadas
+              example: Caderno em bom estado
             estado_conservacao:
               type: string
               example: bom estado
-            disponibilidade:
-              type: string
-              example: disponivel
             id_ponto_coleta:
               type: integer
               example: 1
             id_doador:
               type: string
               example: 550e8400-e29b-41d4-a716-446655440000
-            criado_em:
-              type: string
-              example: "2026-12-13T21:50:00"
-      404:
-        description: Não existe item com esse id
-        schema:
-          type: object
-          properties:
-            mensagem:
-              type: string
-              example: Recurso não encontrado
+            quantidade_total:
+              type: integer
+              example: 1
+            quantidade_disponivel:
+              type: integer
+              example: 1
+            limite_por_beneficiario:
+              type: integer
+              example: 1
+    responses:
+      201:
+        description: Item cadastrado.
+      400:
+        description: Dados inválidos ou referências inexistentes.
     """
-    item = itens.get(item_id)
-    if item is None:
-        abort(404)
-    return jsonify(item_para_dict(item)), 200
+    item = api_service.criar_item(_json_body())
+    return jsonify(item), 201
 
 
-CAMPOS_ATUALIZAVEIS = [
-    "nome", "tipo", "descricao", "estado_conservacao",
-    "disponibilidade", "id_ponto_coleta",
-]
-
-
-@app.route("/itens/<item_id>", methods=["PUT"])
-def atualizar_item(item_id):
-    """
-    Atualiza os dados de um item
+@api.get("/itens/<item_id>")
+def buscar_item(item_id):
+    """Busca um item pelo identificador.
     ---
     tags:
       - Itens
     parameters:
-      - name: item_id
-        in: path
+      - in: path
+        name: item_id
         type: string
         required: true
-        description: Id do item (o campo "id", e não o "id_doador")
-      - name: corpo
-        in: body
-        required: true
-        schema:
-          $ref: '#/definitions/ItemAtualizado'
     responses:
       200:
-        description: Item atualizado
-        schema:
-          $ref: '#/definitions/Item'
-      400:
-        description: Dados inválidos (campo faltando ou valor errado)
-        schema:
-          $ref: '#/definitions/Erro'
+        description: Item encontrado.
       404:
-        description: Não existe item com esse id
-        schema:
-          $ref: '#/definitions/Erro'
+        description: Item não encontrado.
     """
-    item_atual = itens.get(item_id)
-    if item_atual is None:
+    item = item_repository.obter_item(item_id)
+    if item is None:
         abort(404)
-
-    dados = request.get_json(silent=True)
-    if not dados:
-        raise ValueError("Envie os dados do item em formato JSON")
-
-    for campo in CAMPOS_ATUALIZAVEIS:
-        if campo not in dados:
-            raise ValueError(f"Campo obrigatório: {campo}")
-
-    item_novo = Item(
-        nome=dados["nome"],
-        categoria=TipoItem(dados["tipo"]),
-        descricao=dados["descricao"],
-        estado_conservacao=EstadoConservacao(dados["estado_conservacao"]),
-        id_ponto_coleta=dados["id_ponto_coleta"],
-        id_doador=item_atual.id_doador,
-        disponibilidade=Disponibilidade(dados["disponibilidade"]),
-        id=item_atual.id,
-        criado_em=item_atual.criado_em,
-    )
-
-    itens[item_novo.id] = item_novo
-    return jsonify(item_para_dict(item_novo)), 200
+    return jsonify(item), 200
 
 
-@app.route("/itens/<item_id>", methods=["DELETE"])
-def remover_item(item_id):
-    """
-    Remove um item pelo id
+@api.put("/itens/<item_id>")
+def atualizar_item(item_id):
+    """Substitui os dados editáveis de um item.
     ---
     tags:
       - Itens
     parameters:
-      - name: item_id
-        in: path
+      - in: path
+        name: item_id
         type: string
         required: true
-        description: Id do item (o campo "id", e não o "id_doador")
-        example: a30061bb-b5b4-43f1-ad7f-448e0a369c73
-    responses:
-      204:
-        description: Item removido (a resposta não tem corpo)
-      404:
-        description: Não existe item com esse id
+      - in: body
+        name: corpo
+        required: true
         schema:
           type: object
+          required: [nome, tipo, descricao, estado_conservacao, disponibilidade, id_ponto_coleta]
           properties:
-            mensagem:
+            nome:
               type: string
-              example: Recurso não encontrado
+            tipo:
+              type: string
+            descricao:
+              type: string
+            estado_conservacao:
+              type: string
+            disponibilidade:
+              type: string
+              enum: [disponivel, indisponivel]
+            id_ponto_coleta:
+              type: integer
+            quantidade_total:
+              type: integer
+            quantidade_disponivel:
+              type: integer
+            limite_por_beneficiario:
+              type: integer
+    responses:
+      200:
+        description: Item atualizado.
+      400:
+        description: Dados inválidos.
+      404:
+        description: Item não encontrado.
     """
-    if item_id not in itens:
+    item = api_service.atualizar_item(item_id, _json_body())
+    if item is None:
         abort(404)
+    return jsonify(item), 200
 
-    del itens[item_id]
+
+@api.delete("/itens/<item_id>")
+def remover_item(item_id):
+    """Remove um item pelo identificador.
+    ---
+    tags:
+      - Itens
+    parameters:
+      - in: path
+        name: item_id
+        type: string
+        required: true
+    responses:
+      204:
+        description: Item removido sem conteúdo na resposta.
+      404:
+        description: Item não encontrado.
+    """
+    if not item_repository.remover_item(item_id):
+        abort(404)
     return "", 204
+
+
+def _json_body():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        raise ValueError("Envie os dados em formato de objeto JSON.")
+    return payload
+
+
+def create_app(test_config=None):
+    app = IUseFlask(__name__, instance_relative_config=True)
+    app.config.from_mapping(
+        DATABASE=os.environ.get(
+            "IUSE_DATABASE_PATH",
+            str(Path(app.instance_path) / "iuse.sqlite3"),
+        ),
+    )
+    if test_config:
+        app.config.update(test_config)
+
+    register_database(app)
+    app.register_blueprint(api)
+
+    @app.errorhandler(ValueError)
+    def erro_de_validacao(error):
+        return jsonify({"mensagem": str(error)}), 400
+
+    @app.errorhandler(sqlite3.IntegrityError)
+    def conflito_de_integridade(error):
+        app.logger.warning("Restrição do banco rejeitou a requisição: %s", error)
+        return jsonify({"mensagem": "Conflito de integridade dos dados."}), 409
+
+    @app.errorhandler(404)
+    def recurso_nao_encontrado(error):
+        return jsonify({"mensagem": "Recurso não encontrado."}), 404
+
+    Swagger(
+        app,
+        template={
+            "info": {
+                "title": "iUse API",
+                "description": "API para doação e retirada de materiais escolares.",
+                "version": "2.0.0",
+            }
+        },
+    )
+    return app
+
+
+app = create_app()
